@@ -1,5 +1,5 @@
 import { RefObject, useEffect, useMemo, useRef, useState } from 'react';
-import { Arrow, Circle, Image as KonvaImage, Layer, Line, Rect, Stage, Text } from 'react-konva';
+import { Arrow, Ellipse, Image as KonvaImage, Layer, Line, Rect, Stage, Text } from 'react-konva';
 import type Konva from 'konva';
 import { useEditorStore } from '../stores/editorStore';
 import type { EditorShape, Point } from '../types/editor';
@@ -10,6 +10,7 @@ type CanvasEditorProps = {
 };
 
 const createId = () => crypto.randomUUID();
+const textFontSize = 22;
 
 const normalizeRect = (start: Point, end: Point) => ({
   x: Math.min(start.x, end.x),
@@ -20,10 +21,12 @@ const normalizeRect = (start: Point, end: Point) => ({
 
 export default function CanvasEditor({ stageRef }: CanvasEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const textInputRef = useRef<HTMLInputElement>(null);
   const [background, setBackground] = useState<HTMLImageElement | null>(null);
   const [containerWidth, setContainerWidth] = useState(900);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [startPoint, setStartPoint] = useState<Point | null>(null);
+  const [textDraft, setTextDraft] = useState<Point | null>(null);
 
   const capturedImage = useEditorStore((state) => state.capturedImage);
   const shapes = useEditorStore((state) => state.shapes);
@@ -47,6 +50,11 @@ export default function CanvasEditor({ stageRef }: CanvasEditorProps) {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (!textDraft) return;
+    textInputRef.current?.focus();
+  }, [textDraft]);
+
   const stageSize = useMemo(() => {
     if (!capturedImage) return { width: 900, height: 560, scale: 1 };
     const maxWidth = Math.max(containerWidth - 48, 320);
@@ -69,6 +77,13 @@ export default function CanvasEditor({ stageRef }: CanvasEditorProps) {
     if (!stage || !capturedImage) return;
     const position = pointer(stage);
     if (!position) return;
+
+    if (tool === 'text') {
+      setTextDraft(position);
+      setDraftId(null);
+      setStartPoint(null);
+      return;
+    }
 
     const id = createId();
     setDraftId(id);
@@ -94,12 +109,6 @@ export default function CanvasEditor({ stageRef }: CanvasEditorProps) {
       return;
     }
 
-    const text = window.prompt('Texte à ajouter');
-    if (text) {
-      addShape({ id, kind: 'text', color, strokeWidth, x: position.x, y: position.y, text, fontSize: 22 });
-    }
-    setDraftId(null);
-    setStartPoint(null);
   };
 
   const moveDraw = (event: Konva.KonvaEventObject<MouseEvent>) => {
@@ -140,6 +149,24 @@ export default function CanvasEditor({ stageRef }: CanvasEditorProps) {
   const endDraw = () => {
     setDraftId(null);
     setStartPoint(null);
+  };
+
+  const commitText = (value: string) => {
+    if (!textDraft) return;
+    const text = value.trim();
+    if (text) {
+      addShape({
+        id: createId(),
+        kind: 'text',
+        color,
+        strokeWidth,
+        x: textDraft.x,
+        y: textDraft.y,
+        text,
+        fontSize: textFontSize,
+      });
+    }
+    setTextDraft(null);
   };
 
   return (
@@ -205,7 +232,7 @@ export default function CanvasEditor({ stageRef }: CanvasEditorProps) {
 
               if (shape.kind === 'circle') {
                 return (
-                  <Circle
+                  <Ellipse
                     key={shape.id}
                     radiusX={shape.radiusX}
                     radiusY={shape.radiusY}
@@ -223,7 +250,7 @@ export default function CanvasEditor({ stageRef }: CanvasEditorProps) {
                   fill={shape.color}
                   fontFamily="-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif"
                   fontSize={shape.fontSize}
-                  fontStyle="600"
+                  fontStyle="bold"
                   text={shape.text}
                   x={shape.x}
                   y={shape.y}
@@ -232,6 +259,33 @@ export default function CanvasEditor({ stageRef }: CanvasEditorProps) {
             })}
           </Layer>
         </Stage>
+        {textDraft && (
+          <input
+            aria-label="Texte à ajouter"
+            className="text-draft-input"
+            ref={textInputRef}
+            style={{
+              color,
+              fontSize: textFontSize * stageSize.scale,
+              left: textDraft.x * stageSize.scale,
+              top: textDraft.y * stageSize.scale,
+            }}
+            type="text"
+            onBlur={(event) => commitText(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                event.currentTarget.blur();
+              }
+
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                setTextDraft(null);
+              }
+            }}
+            onMouseDown={(event) => event.stopPropagation()}
+          />
+        )}
       </div>
     </main>
   );
